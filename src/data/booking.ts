@@ -465,7 +465,7 @@ export interface AddonOption {
   name: string;
   /** null = not set yet; it shows as "confirmed on call" and blocks online payment. */
   price: number | null;
-  /** Said where the price would be when there is no price, e.g. "₹400–₹500". */
+  /** Said where the price would be when there is no price, e.g. "₹700–₹800". */
   priceNote?: string;
   /** Key into the booking media. Without one, the card is illustrated. */
   photo?: string;
@@ -526,7 +526,7 @@ export const addonGroups: AddonGroup[] = [
     id: 'photo', name: 'Celebration video', art: 'ring',
     blurb: 'We film your celebration and edit it into a 15-minute video.',
     options: [
-      { id: 'photo-15', name: '15-minute edited video', price: null, priceNote: '₹400–₹500' },
+      { id: 'photo-15', name: '15-minute edited video', price: null, priceNote: '₹700–₹800' },
     ],
     callFor: 'Want something more elaborate? Longer films are arranged by phone, not online.',
   },
@@ -616,7 +616,7 @@ export const priceList = addonGroups.flatMap((g) => g.options.map((o) => ({
  * ever advisory rather than binding, give it `optional: true` instead of
  * leaving it out, so it still shows.
  */
-export const HOUSE_RULES_VERSION = '2026-11-14';
+export const HOUSE_RULES_VERSION = '2026-12-08';
 
 export interface HouseRule {
   id: string;
@@ -629,11 +629,17 @@ export interface HouseRule {
 }
 
 export const HOUSE_RULES: HouseRule[] = [
-  { id: 'smoking',     text: 'not to smoke inside the room.' },
-  { id: 'celebration', text: 'that the room is for a celebration, and nothing else.' },
+  { id: 'smoking',     text: 'not to smoke or drink alcohol inside the room.' },
+  { id: 'celebration', text: 'that the room is only for celebrations, and no obscenity is allowed inside.' },
   { id: 'staff',       text: "to follow the team's instructions while we are there." },
   { id: 'damage',      text: 'to look after the room, and to cover anything we damage.' },
   { id: 'more',        text: 'that any other house rule will be told to us before the booking is confirmed.' },
+];
+
+/** Small print under the tick boxes (Tanishk, 8 Dec 2026). Told, not ticked. */
+export const BOOKING_NOTES: string[] = [
+  'Advance payment is non-refundable.',
+  'The room is under CCTV surveillance for security only. We respect your privacy and never share your clips.',
 ];
 
 /** The ids that have to be ticked before a booking can be paid for. */

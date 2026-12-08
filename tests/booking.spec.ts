@@ -187,8 +187,46 @@ test.describe('booking flow', () => {
     await page.locator('[data-bk-next]').click();
 
     await expect(page.locator('.bk-done')).toContainText('Nothing has been charged');
-    await expect(page.locator('.paybox')).toHaveCount(0);
+    await expect(page.locator('.paybox')).toContainText('Want to pay now instead?');
     expect(await page.evaluate(() => localStorage.getItem('ys-requests'))).toContain('booking-flow');
+  });
+
+  for (const how of ['pay', 'dismiss'] as const) {
+    test(`pay later, then "pay now" on the last screen: ${how}`, async ({ page }) => {
+      await freshFlow(page);
+      const calls = await mockRazorpay(page, how);
+      await toSetup(page, 2);
+      await page.locator('[data-setup-pick="movie"]').click();
+      await details(page, 'later');
+      await page.locator('[data-bk-next]').click();
+      await expect(page.locator('#bkSendState')).toContainText('reached us', { timeout: 10_000 });
+      expect(calls, 'the checkout never opens by itself for pay later').toHaveLength(0);
+      await page.waitForTimeout(800);   // the last screen ignores taps for a moment
+      await page.locator('[data-bk-pay]').click();
+      if (how === 'pay') {
+        await expect(page.locator('.paybox-done')).toContainText('pay_TEST12345678');
+      } else {
+        await expect(page.locator('#bkPayState')).toContainText('Payment not made');
+        await expect(page.locator('.bk-done'), 'still a pay-later request').toContainText('Nothing has been charged');
+      }
+    });
+  }
+
+  test('taking the video off again keeps "pay now" chosen', async ({ page }) => {
+    await freshFlow(page);
+    await page.evaluate(() => {
+      const d = new Date(Date.now() + 3 * 864e5).toLocaleDateString('en-CA');
+      localStorage.setItem('ys-booking-v3', JSON.stringify({ step: 5, exp: 'date', date: d, seats: [1, 2], guests: 2,
+        slot: 's1', setup: 'date', decor: '', addons: ['photo-15'], pay: 'online' }));
+    });
+    await page.reload();
+    await expect(page.locator('[data-bk-next]')).toContainText('Send booking request');
+    await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('ys-booking-v3')!);
+      localStorage.setItem('ys-booking-v3', JSON.stringify({ ...s, addons: [] }));
+    });
+    await page.reload();
+    await expect(page.locator('input[name=bkPay][value=online]')).toBeChecked();
   });
 
   test('pay online: Razorpay opens for the right amount, and "paid" only once verified', async ({ page }) => {

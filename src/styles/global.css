@@ -1389,6 +1389,8 @@ h3{
 .rule:focus-within{outline:2px solid var(--amber);outline-offset:2px}
 .rules-left{margin:2px 0 0;color:var(--grey)}
 .rules.is-done .rules-left{color:var(--amber)}
+.rules-notes{border-top:1px solid var(--rule);margin-top:4px;padding-top:10px;display:grid;gap:4px}
+.rules-notes p{margin:0;font-size:.8rem;line-height:1.45;color:#A89F92}
 /* The Continue button while a rule is still unticked: plainly not ready yet,
    but still clickable, so it can say which one is missing. Drawn as an
    outline rather than dimmed — fading the solid gold button took its text
@@ -1413,6 +1415,7 @@ h3{
 .lock-i{width:16px;height:16px;flex:0 0 auto;margin-top:1px;color:#7FC79A}
 .paybox h3{margin:0 0 16px;font-size:1.25rem;font-weight:700;letter-spacing:-.02em}
 .paybox-done{margin:18px 0 0;padding:12px 14px;border-left:2px solid var(--amber);background:rgba(212,168,95,.1);line-height:1.5}
+.paybox [data-bk-pay]{margin-top:14px}
 .bk-step.is-skip{text-decoration:line-through;opacity:.68}
 @media (max-width:620px){
     }

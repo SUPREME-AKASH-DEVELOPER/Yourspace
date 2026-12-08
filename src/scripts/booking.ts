@@ -6,7 +6,7 @@ import {
   experiences, slots, setups, addonGroups, stepNames, OTHER,
   BUFFER_MINUTES, MAX_GUESTS, SEATING, SEAT_IDS, seatKind, cleanSeats, defaultSeats, seatsLabel,
   setupOf, setupPrice, addonOf, quote, addMinutes, DECOR_FROM, DECOR_UNTIL,
-  decorStatus, DECOR_NOTICE_MINUTES, HOUSE_RULES, HOUSE_RULES_VERSION, requiredRules, rulesAccepted,
+  decorStatus, DECOR_NOTICE_MINUTES, HOUSE_RULES, HOUSE_RULES_VERSION, BOOKING_NOTES, requiredRules, rulesAccepted,
   clashes, slotFree, fitsBeforeClose, durationLabel, holdMinutes, MOVIE_MINUTES, SESSION_MINUTES,
   type DecorStatus, type Busy,
   type Setup, type Quote,
@@ -51,6 +51,8 @@ interface State {
   /** Filled in when the occasion is "Something else". */
   customOccasion: string;
   pay: Pay;
+  /** Which wording of the house rules the ticks in `agreed` were given to. */
+  rulesVersion: string;
   /** Ids of the house rules ticked on the last step. Empty until they tick. */
   agreed: string[];
   /** Made once, when the booking is sent, and printed on everything after. */
@@ -68,7 +70,7 @@ interface State {
 const BLANK: State = {
   step: 0, exp: '', date: '', seats: [1, 2], guests: 2, slot: '', setup: '', decor: '', addons: [],
   name: '', phone: '', email: '', notes: '', customOccasion: '',
-  pay: '', ref: '', send: '', paid: '', paymentId: '', agreed: [],
+  pay: '', ref: '', send: '', paid: '', paymentId: '', agreed: [], rulesVersion: HOUSE_RULES_VERSION,
 };
 
 const KEY = 'ys-booking-v3';
@@ -121,6 +123,9 @@ function load() {
     // used to take the whole flow down on the next render
     if (!Array.isArray(S.agreed)) S.agreed = [];
     S.agreed = [...new Set(S.agreed.filter((a) => typeof a === 'string' && requiredRules().includes(a)))];
+    // ticks given to older wording do not count as agreeing to the new wording
+    if (S.step !== DONE && o.rulesVersion !== HOUSE_RULES_VERSION) S.agreed = [];
+    S.rulesVersion = HOUSE_RULES_VERSION;
     if (S.date && !isIsoDate(S.date)) S.date = '';
     if (S.slot && !slots.some((x) => x.id === S.slot)) S.slot = '';
     if (S.setup && !setupOf(S.setup)) S.setup = '';
@@ -509,7 +514,8 @@ function updateNext() {
   if (!next) return;
   const q = totals();
   const label = S.step < 5 ? 'Continue'
-    : S.pay === 'online' && canPayOnline(q) ? `Send & pay ${rupee(q.total)}`
+    : S.pay === 'online' && canPayOnline(q) ? `Pay ${rupee(q.total)} & confirm`
+    : !S.pay && canPayOnline(q) ? 'Choose how to pay'
     : 'Send booking request';
   next.innerHTML = `${label}<span aria-hidden="true">→</span>`;
 }
@@ -834,19 +840,18 @@ function step4(q: Quote) {
 
 function step5(q: Quote) {
   const online = canPayOnline(q);
-  if (!online && S.pay === 'online') S.pay = 'later';
   const payBlock = online ? `
     <fieldset class="paypick">
       <legend>How would you like to pay?</legend>
       <label class="payopt ${S.pay === 'online' ? 'is-sel' : ''}">
         <input type="radio" name="bkPay" value="online"${S.pay === 'online' ? ' checked' : ''}>
-        <span><strong>Pay now online · ${rupee(q.total)}</strong>
-        <em>UPI, card or netbanking, through Razorpay's secure checkout. It opens as soon as this is sent.</em></span>
+        <span><strong>Pay full amount now and confirm · ${rupee(q.total)}</strong>
+        <em>UPI app, UPI QR, card or netbanking, through Razorpay's secure checkout. Your booking is confirmed once the payment goes through.</em></span>
       </label>
       <label class="payopt ${S.pay === 'later' ? 'is-sel' : ''}">
         <input type="radio" name="bkPay" value="later"${S.pay === 'later' ? ' checked' : ''}>
-        <span><strong>Pay after we call</strong>
-        <em>We confirm the slot first, then send you a secure Razorpay payment link.</em></span>
+        <span><strong>Send a booking request, pay later</strong>
+        <em>Nothing to pay now. We call to confirm the slot first, then send you a secure Razorpay payment link.</em></span>
       </label>
       ${SECURE}
     </fieldset>`
@@ -896,6 +901,7 @@ function houseRules() {
       <p class="fine rules-left" id="bkRulesLeft" role="status">${done
         ? 'Thank you, all agreed.'
         : `${requiredRules().filter((id) => !S.agreed.includes(id)).length} still to tick.`}</p>
+      <div class="rules-notes">${BOOKING_NOTES.map((n) => `<p>* ${esc(n)}</p>`).join('')}</div>
     </fieldset>`;
 }
 
@@ -1159,7 +1165,7 @@ async function submit() {
   S.step = DONE;
   go(DONE);
   await sendBooking();
-  // they pressed "Send & pay", so the checkout opens by itself, once
+  // they pressed "Pay & confirm", so the checkout opens by itself, once
   // (S is changed inside sendBooking, which TypeScript's narrowing cannot see)
   if ((S.send as Send) === 'sent' && paysOnline() && !S.paid) startPayment();
 }
@@ -1216,10 +1222,13 @@ function payPanel(q: Quote) {
         <b>${esc(S.paymentId)}</b>. A receipt is on its way to ${esc(S.email)}.</p>
       ${SECURE}
     </section>`;
+  // someone who chose to pay later can still change their mind here
+  const later = S.pay !== 'online';
   return `
     <section class="paybox" aria-labelledby="payTitle">
-      <h3 id="payTitle">Pay ${rupee(q.total)} to hold your slot</h3>
-      <p class="fine">UPI, card or netbanking, in Razorpay's secure checkout.</p>
+      <h3 id="payTitle">${later ? 'Want to pay now instead?' : `Pay ${rupee(q.total)} to hold your slot`}</h3>
+      <p class="fine">${later ? `Pay ${rupee(q.total)} and confirm your booking, or wait for our call. ` : ''}UPI app, UPI QR, card or netbanking, in Razorpay's secure checkout.
+        On a computer, if the QR looks blurred, tap "Refresh QR" on it.</p>
       <button class="btn btn-key full" type="button" data-bk-pay
         ${S.paid === 'sending' ? 'disabled' : ''}>${S.paid === 'sending' ? 'Opening the payment…' : `Pay ${rupee(q.total)} now`}<span aria-hidden="true">→</span></button>
       <p class="fine" id="bkPayState" role="status">${payMessage}</p>
@@ -1233,6 +1242,8 @@ let payMessage = '';
 async function startPayment() {
   if (busy || S.paid === 'sent' || S.paid === 'sending') return;
   busy = true;
+  const wasLater = S.pay !== 'online';
+  S.pay = 'online';
   S.paid = 'sending'; payMessage = ''; save(); renderDone();
   const q = totals();
   const d = decorOf();
@@ -1256,6 +1267,8 @@ async function startPayment() {
     payMessage = '';
   } else {
     S.paid = outcome.reason === 'dismissed' ? '' : 'failed';
+    // no payment made: their "pay later" request stands as it was
+    if (wasLater && outcome.reason !== 'unverified') S.pay = 'later';
     payMessage = {
       dismissed: 'Payment not made. Your booking is with us: pay now, or we will sort it out when we call.',
       failed: 'The payment did not go through, and nothing was taken. Try again, or another method.',
@@ -1284,10 +1297,10 @@ function renderDone() {
       <p class="bk-ref">Booking <b class="num">${esc(S.ref)}</b></p>
       <p class="bk-sub" style="margin-inline:auto">We have your ${esc(setupOf(S.setup)?.name ?? 'booking')}
         for <b>${dateLabel(S.date)}, ${timeLabel()}</b>.
-        We'll call you on ${esc(S.phone)} to confirm.
+        ${paid ? 'Your booking is confirmed.' : `We'll call you on ${esc(S.phone)} to confirm.`}
         ${paid ? '' : online ? 'Pay below to hold your slot.' : 'Nothing has been charged.'}</p>
       <p class="fine center" id="bkSendState" role="status"></p>
-      ${online ? payPanel(q) : ''}
+      ${canPayOnline(q) ? payPanel(q) : ''}
       ${summary(q, true)}
       ${wa ? `
         <div class="bk-wa">
@@ -1298,7 +1311,7 @@ function renderDone() {
           <a class="btn btn-key bk-wa-btn" href="${esc(wa)}" target="_blank" rel="noopener" data-whatsapp data-wa-booking>
             ${WA_ICON}Send my booking on WhatsApp<span class="sr-only"> (opens WhatsApp)</span></a>
           <p class="fine">${online && !paid ? 'Sending it on WhatsApp is not a payment. Pay above to hold your slot.'
-            : 'We will still call you on ' + esc(S.phone) + ' to confirm.'}</p>
+            : paid ? 'Your booking is confirmed either way.' : 'We will still call you on ' + esc(S.phone) + ' to confirm.'}</p>
         </div>` : ''}
       <div class="bk-actions">
         <button class="btn btn-line" type="button" id="bkCopy">Copy my details</button>
@@ -1308,7 +1321,7 @@ function renderDone() {
     </div>`;
   paintSendState();
 
-  // The second tap of a double-tap on "Send & pay" lands here, where the pay
+  // The second tap of a double-tap on "Pay & confirm" lands here, where the pay
   // button (or "Done") has just appeared under the finger. Ignore taps on the
   // whole screen for a moment so nobody closes it, or opens a second checkout,
   // before they have seen it.
