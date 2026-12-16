@@ -27,7 +27,7 @@ bouquet. When the real photograph comes, save it under the plain name
 
 **Real photographs from Tanishk (20 Nov 2026):** the three bouquets (small red
 roses ₹300, pink roses ₹450, big red roses ₹650) and the five ½ kg cakes
-(heart-shaped ₹380, butterscotch ₹380, chocolate waffle ₹380, white ₹400,
+(heart-shaped ₹450, butterscotch ₹380, chocolate waffle ₹380, white ₹400,
 pineapple ₹310). The heart-shaped and white cakes are still waiting for their
 real names. No sample images are left in this folder.
 
