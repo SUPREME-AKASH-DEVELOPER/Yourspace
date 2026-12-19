@@ -104,7 +104,7 @@ test.describe('rules from the call', () => {
     // Tanishk's three bouquets and five ½ kg cakes, 20 Nov 2026
     expect(addonGroups[0].options.map((o) => [o.name, o.price])).toEqual([
       ['Small red rose bouquet', 300], ['Pink rose bouquet', 450], ['Big red rose bouquet', 650]]);
-    expect(addonGroups[1].options.map((o) => o.price)).toEqual([450, 380, 380, 400, 310]);
+    expect(addonGroups[1].options.map((o) => o.price)).toEqual([450, 400, 380, 400, 350]);
     expect(addonGroups[2].options[0]).toMatchObject({ price: null, priceNote: '₹700–₹800' });
     expect(addonGroups[2].callFor).toMatch(/phone/);
     // what can be picked, by name, descriptions may mention candles on a cake

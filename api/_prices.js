@@ -108,10 +108,10 @@ export const ADDON_PRICES = {
   'bouquet-m': 450,
   'bouquet-l': 650,
   'cake-heart': 450,
-  'cake-butterscotch': 380,
+  'cake-butterscotch': 400,
   'cake-chocolate': 380,
   'cake-white': 400,
-  'cake-pineapple': 310,
+  'cake-pineapple': 350,
   'photo-15': null,
 };
 

@@ -512,10 +512,10 @@ export const addonGroups: AddonGroup[] = [
        called by how they look until he does. TODO(owner): their real names. */
     options: [
       { id: 'cake-heart',        name: 'Heart-shaped cake',  price: 450 },
-      { id: 'cake-butterscotch', name: 'Butterscotch',       price: 380 },
+      { id: 'cake-butterscotch', name: 'Butterscotch',       price: 400 },
       { id: 'cake-chocolate',    name: 'Chocolate waffle',   price: 380 },
       { id: 'cake-white',        name: 'White cake',         price: 400 },
-      { id: 'cake-pineapple',    name: 'Pineapple',          price: 310 },
+      { id: 'cake-pineapple',    name: 'Pineapple',          price: 350 },
     ],
   },
   {
