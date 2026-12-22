@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { POST } from '../api/pay.js';
-import { priceBooking, DECOR_PRICES, ADDON_PRICES, DECOR_SLOTS } from '../api/_prices.js';
+import { priceBooking, DECOR_PRICES, ADDON_PRICES, DECOR_SLOTS, DECOR_NAMES, ADDON_NAMES } from '../api/_prices.js';
+import * as store from '../api/_store.js';
 import { quote, setups, slots, addonGroups, decorAvailable, fitsBeforeClose, MAX_GUESTS, requiredRules } from '../src/data/booking';
 
 /**
@@ -36,6 +37,11 @@ test.describe('what the server charges', () => {
     for (const [id, d] of Object.entries(SITE_DECOR)) expect(DECOR_PRICES[id], id).toBe(d.price);
     const siteAddons = Object.fromEntries(addonGroups.flatMap((g) => g.options.map((o) => [o.id, o.price])));
     expect(ADDON_PRICES).toEqual(siteAddons);
+  });
+
+  test('the saved names of every decoration and add-on are the same on the server as on the site', () => {
+    expect(DECOR_NAMES).toEqual(Object.fromEntries(Object.entries(SITE_DECOR).map(([id, d]) => [id, d.name])));
+    expect(ADDON_NAMES).toEqual(Object.fromEntries(addonGroups.flatMap((g) => g.options.map((o) => [o.id, o.name]))));
   });
 
   test('decoration is offered from 2:30 PM up to the 10:30 PM slot, the same on both sides', () => {
@@ -102,9 +108,19 @@ test.describe('the payment function', () => {
   let razorpay: { url: string; body: any }[] = [];
   let emails: any[] = [];
   let paymentStatus = 'captured';
+  let paidAmount = 650000;
 
-  test.beforeEach(() => {
-    razorpay = []; emails = []; paymentStatus = 'captured';
+  /** The booking as /api/send saved it: Royal decoration, ₹6,500. */
+  const saved = { ref: 'YS-ABC234', date: AHEAD.date, slot: 's4', setup: 'date', guests: 2, name: 'Riya Sharma',
+    phone: '9876543210', email: 'riya@example.com', decor: 'Royal', addons: [], total: '₹6,500', pay: 'online' };
+
+  test.beforeAll(() => { process.env.YS_STORE = 'memory'; });
+  test.afterAll(() => { delete process.env.YS_STORE; store._resetMemory(); });
+
+  test.beforeEach(async () => {
+    razorpay = []; emails = []; paymentStatus = 'captured'; paidAmount = 650000;
+    store._resetMemory();
+    await store.saveWebsiteBooking(saved);
     process.env.RAZORPAY_KEY_ID = 'rzp_live_TESTKEY';
     process.env.RAZORPAY_KEY_SECRET = SECRET;
     process.env.RESEND_API_KEY = 'test-key';
@@ -115,10 +131,14 @@ test.describe('the payment function', () => {
       razorpay.push({ url: u, body });
       if (u.endsWith('/orders') && init.method === 'POST') return Response.json({ id: 'order_ABC', ...body });
       if (u.includes('/orders/order_ABC')) {
-        return Response.json({ id: 'order_ABC', amount: 650000, receipt: 'YS-ABC234',
+        return Response.json({ id: 'order_ABC', amount: 650000, currency: 'INR', receipt: 'YS-ABC234',
           notes: { booking_ref: 'YS-ABC234', name: 'Riya Sharma', phone: '9876543210', email: 'riya@example.com' } });
       }
-      if (u.includes('/payments/pay_XYZ')) return Response.json({ id: 'pay_XYZ', order_id: 'order_ABC', amount: 650000, status: paymentStatus, method: 'upi' });
+      if (u.endsWith('/payments/pay_XYZ/capture')) {
+        paymentStatus = 'captured';
+        return Response.json({ id: 'pay_XYZ', order_id: 'order_ABC', amount: body.amount, currency: 'INR', status: 'captured' });
+      }
+      if (u.includes('/payments/pay_XYZ')) return Response.json({ id: 'pay_XYZ', order_id: 'order_ABC', amount: paidAmount, currency: 'INR', status: paymentStatus, method: 'upi' });
       return new Response('{}', { status: 404 });
     }) as typeof fetch;
   });
@@ -145,8 +165,26 @@ test.describe('the payment function', () => {
     expect(razorpay[0].body.notes).toMatchObject({ booking_ref: 'YS-ABC234', phone: '9876543210' });
   });
 
+  test('prices the saved booking, not what the paying page describes', async () => {
+    const res = await call({ ...order, setup: 'movie', decor: '', guests: 1, slot: 's1', addons: [] });
+    expect(res.status).toBe(200);
+    expect((await res.json()).amount).toBe(6500);
+    expect(razorpay[0].body.amount).toBe(650000);
+  });
+
+  test('refuses a booking that is not saved, already paid or cancelled', async () => {
+    expect((await call({ ...order, ref: 'YS-ZZZZZZ' })).status).toBe(404);
+    await store.markPaid('YS-ABC234', 'pay_OLD', 6500);
+    expect((await call(order)).status).toBe(409);
+    await store.saveWebsiteBooking({ ...saved, ref: 'YS-CANCEL' });
+    await store.updateBooking('YS-CANCEL', { status: 'cancelled' });
+    expect((await call({ ...order, ref: 'YS-CANCEL' })).status).toBe(409);
+    expect(razorpay).toHaveLength(0);
+  });
+
   test('refuses a booking that cannot be paid online, and other sites', async () => {
-    expect((await call({ ...order, setup: 'watch' })).status).toBe(400);
+    await store.saveWebsiteBooking({ ...saved, ref: 'YS-WATCH2', setup: 'watch', slot: 's1', decor: '' });
+    expect((await call({ ...order, ref: 'YS-WATCH2' })).status).toBe(400);
     expect((await call({ ...order, ref: 'nope' })).status).toBe(400);
     expect((await call(order, 'https://evil.example')).status).toBe(403);
     expect(razorpay).toHaveLength(0);
@@ -173,6 +211,30 @@ test.describe('the payment function', () => {
     expect(emails[1].to).toEqual(['riya@example.com']);
     expect(emails[1].subject).toContain('Payment received');
     expect(emails[1].html).toContain('₹6,500');
+  });
+
+  test('a payment for less than its order is not called paid', async () => {
+    paidAmount = 45000;
+    const res = await call({ step: 'verify', order_id: 'order_ABC', payment_id: 'pay_XYZ', signature: sign('order_ABC', 'pay_XYZ') });
+    expect(res.status).toBe(400);
+    expect(emails).toHaveLength(0);
+    expect((await store.readOne('YS-ABC234')).paid).toBeNull();
+  });
+
+  test('an authorised payment is captured before it is called paid', async () => {
+    paymentStatus = 'authorized';
+    const res = await call({ step: 'verify', order_id: 'order_ABC', payment_id: 'pay_XYZ', signature: sign('order_ABC', 'pay_XYZ') });
+    expect(res.status).toBe(200);
+    expect(razorpay.find((r) => r.url.endsWith('/capture'))?.body).toEqual({ amount: 650000, currency: 'INR' });
+    expect((await store.readOne('YS-ABC234')).paid).toMatchObject({ paymentId: 'pay_XYZ', amount: 6500 });
+  });
+
+  test('a recorded payment is never overwritten', async () => {
+    await store.markPaid('YS-ABC234', 'pay_FIRST', 6500);
+    const res = await call({ step: 'verify', order_id: 'order_ABC', payment_id: 'pay_XYZ', signature: sign('order_ABC', 'pay_XYZ') });
+    expect(res.status).toBe(200);
+    expect((await store.readOne('YS-ABC234')).paid.paymentId).toBe('pay_FIRST');
+    expect(emails[0].html).toContain('already paid');
   });
 
   test('a payment that failed at Razorpay is not called paid', async () => {

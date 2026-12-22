@@ -443,7 +443,7 @@ import '../styles/fonts.css';
         const ref = el.dataset.ref!, next = el.dataset.status!;
         if (next === 'cancelled' && !confirm('Cancel this booking? The slot becomes free on the website straight away.')) return;
         const r = await update(ref, { status: next });
-        if (!r.ok && r.clash && confirm(`${r.message}\n\nRestore it anyway (double booking)?`)) await update(ref, { status: next }, true);
+        if (!r.ok && r.clash && confirm(`${r.message}\n\n${next === 'confirmed' ? 'Confirm' : 'Restore'} it anyway (double booking)?`)) await update(ref, { status: next }, true);
         else if (!r.ok) return toast(r.message!);
         paint();
         toast(next === 'cancelled' ? 'Cancelled. The slot is free again.' : next === 'confirmed' ? 'Confirmed' : 'Restored');

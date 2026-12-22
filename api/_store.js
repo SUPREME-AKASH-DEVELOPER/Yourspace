@@ -56,7 +56,7 @@ async function readAll() {
   return out;
 }
 
-async function readOne(ref) {
+export async function readOne(ref) {
   if (useMemory()) return memory.has(ref) ? JSON.parse(memory.get(ref)) : null;
   const raw = await redis(['HGET', KEY, ref]);
   return raw ? JSON.parse(raw) : null;
@@ -131,27 +131,42 @@ export function cleanBooking(raw, source = 'website') {
 /*  Who is in the room when                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * How long a website booking whose customer chose to pay online, but has not
+ * paid and is not yet confirmed by the team, keeps its time, counted from when
+ * it was made (or from when its payment was last opened). After that the time
+ * is free again on the site, so abandoned or scripted online checkouts cannot
+ * block the calendar. Pay-later requests (the team calls them first), confirmed
+ * and paid bookings, and ones added from the dashboard hold for good, as before.
+ */
+export const UNPAID_HOLD_MS = 30 * 60_000;
+
 /** Bookings that hold the room. Cancelled ones do not. */
-const holds = (b) => b.status !== 'cancelled';
+export function holds(b, now = Date.now()) {
+  if (b.status === 'cancelled') return false;
+  if (b.source !== 'website' || b.status === 'confirmed' || b.paid || b.pay !== 'online') return true;
+  const from = Math.max(Date.parse(b.createdAt) || 0, Date.parse(b.payingAt) || 0);
+  return now - from < UNPAID_HOLD_MS;
+}
 
 /** Times taken on a date, [start, end) in minutes past midnight, buffer included. */
-export function busyOn(bookings, date, exceptRef = '') {
+export function busyOn(bookings, date, exceptRef = '', now = Date.now()) {
   return bookings
-    .filter((b) => b.date === date && holds(b) && b.ref !== exceptRef)
+    .filter((b) => b.date === date && holds(b, now) && b.ref !== exceptRef)
     .map((b) => heldSpan(b.slot, b.setup))
     .filter(Boolean)
     .sort((a, b) => a[0] - b[0]);
 }
 
 /** Other bookings this one would overlap. */
-export function clashesWith(bookings, b) {
+export function clashesWith(bookings, b, now = Date.now()) {
   const span = heldSpan(b.slot, b.setup);
   if (!span) return [];
   // the candidate itself needs no buffer after it to clash: a session
   // starting exactly when the last one's reset gap ends is fine
   const [a, z] = [span[0], span[1] - 15];
   return bookings.filter((o) => {
-    if (o.ref === b.ref || o.date !== b.date || !holds(o)) return false;
+    if (o.ref === b.ref || o.date !== b.date || !holds(o, now)) return false;
     const s = heldSpan(o.slot, o.setup);
     return s && a < s[1] && z > s[0];
   });
@@ -187,14 +202,47 @@ export async function listBookings() {
     a.date.localeCompare(b.date) || (SLOT_STARTS[a.slot] ?? 0) - (SLOT_STARTS[b.slot] ?? 0));
 }
 
-/** Razorpay confirmed the money (api/pay.js). */
-export async function markPaid(ref, paymentId, amount) {
-  if (!storeReady() || !isRef(ref)) return;
+/**
+ * The booking a payment is about to be opened for (api/pay.js), or why not.
+ * The price is worked out from this saved booking, never from the browser.
+ */
+export async function bookingToPay(ref) {
+  if (!isRef(ref)) return { ok: false, status: 400, message: 'Missing booking reference.' };
   const b = await readOne(ref);
-  if (!b) return;
-  b.paid = { paymentId: clip(paymentId, 40), amount: Number(amount) || 0, at: new Date().toISOString() };
-  b.history = [...(b.history ?? []), { at: new Date().toISOString(), what: `Paid online, ₹${b.paid.amount} (${b.paid.paymentId})` }];
+  if (!b) return { ok: false, status: 404, message: 'We could not find that booking. Please call us.' };
+  if (b.paid) return { ok: false, status: 409, message: 'This booking is already paid.' };
+  if (b.status === 'cancelled') return { ok: false, status: 409, message: 'This booking was cancelled. Please call us.' };
+  if (clashesWith(await readAll(), b).length) {
+    return { ok: false, status: 409, message: 'That time has just been taken. Please call us.' };
+  }
+  return { ok: true, booking: b };
+}
+
+/** A payment was opened for this booking: it keeps its time while they pay. */
+export async function holdWhilePaying(ref) {
+  const b = await readOne(ref);
+  if (!b || b.paid) return;
+  b.payingAt = new Date().toISOString();
   await write(b);
+}
+
+/**
+ * Razorpay confirmed the money (api/pay.js). Never overwrites a payment that
+ * is already recorded: answers 'already' (same payment, a retried verify) or
+ * 'other' (a second payment for a booking that was already paid).
+ */
+export async function markPaid(ref, paymentId, amount) {
+  if (!storeReady() || !isRef(ref)) return 'none';
+  const b = await readOne(ref);
+  if (!b) return 'none';
+  const id = clip(paymentId, 40);
+  if (b.paid) return b.paid.paymentId === id ? 'already' : 'other';
+  b.paid = { paymentId: id, amount: Number(amount) || 0, at: new Date().toISOString() };
+  b.history = [...(b.history ?? []), { at: new Date().toISOString(), what: `Paid online, ₹${b.paid.amount} (${b.paid.paymentId})` }];
+  // paid after its hold ran out, onto a time someone else has since taken
+  if (b.status !== 'cancelled' && clashesWith(await readAll(), b).length) b.clash = true;
+  await write(b);
+  return 'paid';
 }
 
 /**
@@ -205,6 +253,8 @@ export async function updateBooking(ref, patch, force = false) {
   const b = await readOne(ref);
   if (!b) return { ok: false, status: 404, message: 'No booking with that reference.' };
   const before = { date: b.date, slot: b.slot, setup: b.setup, status: b.status };
+  // this booking, as the team wants it; its own hold running out does not matter here
+  const active = (x) => x.status !== 'cancelled';
   const notes = [];
 
   if (patch.status !== undefined) {
@@ -230,7 +280,9 @@ export async function updateBooking(ref, patch, force = false) {
   if (moved) notes.push(`Moved: ${before.date} ${before.slot} ${before.setup} → ${b.date} ${b.slot} ${b.setup}`);
 
   // only check the room when this booking holds it and something about that changed
-  if (holds(b) && (moved || before.status === 'cancelled')) {
+  // (confirming one counts: an unpaid website booking stops holding after a while)
+  const confirming = b.status === 'confirmed' && before.status !== 'confirmed';
+  if (active(b) && (moved || before.status === 'cancelled' || confirming)) {
     if (!fitsBeforeClose(b.slot, b.setup)) {
       return { ok: false, status: 409, message: 'That would run past midnight.' };
     }
@@ -244,7 +296,7 @@ export async function updateBooking(ref, patch, force = false) {
     }
     b.clash = clash.length > 0;
   }
-  if (!holds(b)) b.clash = false;
+  if (!active(b)) b.clash = false;
 
   if (notes.length || patch.adminNote !== undefined) {
     b.history = [...(b.history ?? []), ...notes.map((what) => ({ at: new Date().toISOString(), what }))].slice(-40);

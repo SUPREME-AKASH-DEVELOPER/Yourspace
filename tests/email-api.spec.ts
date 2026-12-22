@@ -18,6 +18,11 @@ const booking = {
   subject: 'Booking YS-ABC234, Riya Sharma · 9876543210',
 };
 
+/** The same booking as data, as the booking flow sends it alongside. */
+const record = JSON.stringify({ ref: 'YS-ABC234', date: '2030-11-14', slot: 's5', setup: 'date', guests: 4,
+  name: 'Riya Sharma', phone: '9876543210', email: 'riya@example.com', pay: 'later', notes: 'Knife for the cake' });
+const withRecord = { ...booking, _booking: record };
+
 function call(body: unknown, origin = 'https://www.yourspacejbp.com', ip: string = crypto.randomUUID()) {
   return POST(new Request('https://www.yourspacejbp.com/api/send', {
     method: 'POST',
@@ -53,7 +58,7 @@ test.describe('the email function', () => {
   });
 
   test('a booking emails the team and the customer', async () => {
-    const res = await call(booking);
+    const res = await call(withRecord);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, customer: 'sent' });
     expect(sent).toHaveLength(2);
@@ -71,6 +76,20 @@ test.describe('the email function', () => {
     expect(sent[1].subject).toContain('YS-ABC234');
     expect(sent[1].html).toContain('Nothing has been charged');
     expect(sent[1].html).not.toContain('Knife for the cake');
+    expect(sent[1].html).toContain('Thu, 14 Nov, 2030, from 7:00 PM');
+    expect(sent[1].html).toContain('Celebration &amp; Date Night');
+  });
+
+  test('only a checked booking gets a customer email, and only our own words', async () => {
+    // an enquiry or a made-up booking: the team hears, the address typed in does not
+    expect(await (await call(booking)).json()).toEqual({ success: true, customer: 'none' });
+    expect(await (await call({ ...booking, _booking: '{"ref":"nope"}' })).json()).toEqual({ success: true, customer: 'none' });
+    expect(sent.every((m) => m.to.includes('tanishkofficial27@gmail.com'))).toBe(true);
+    sent = [];
+    await call({ ...withRecord, Name: 'Riya Visit our prize desk', Occasion: 'Claim your prize, call 9999999999' });
+    expect(sent[1].to).toEqual(['riya@example.com']);
+    expect(sent[1].html).not.toContain('prize');
+    expect(sent[1].text).not.toContain('prize');
   });
 
   test('the browser cannot choose who receives the lead', async () => {
@@ -80,16 +99,16 @@ test.describe('the email function', () => {
   });
 
   test('the browser cannot write the customer email', async () => {
-    await call({ ...booking, _autoresponse: 'Send money to this account', subject: 'x' });
+    await call({ ...withRecord, _autoresponse: 'Send money to this account', subject: 'x' });
     expect(sent[1].html).not.toContain('Send money');
     expect(sent[1].text).not.toContain('Send money');
   });
 
-  test('a stranger with a link in the form gets no customer email, but the lead arrives', async () => {
-    const res = await call({ ...booking, Name: 'Win a prize http://evil.example' });
-    expect(await res.json()).toEqual({ success: true, customer: 'none' });
-    expect(sent).toHaveLength(1);
+  test('a stranger with a link in the form never sees it in a customer email, but the lead arrives', async () => {
+    const res = await call({ ...withRecord, Name: 'Win a prize http://evil.example' });
+    expect(res.status).toBe(200);
     expect(sent[0].to).toEqual(['tanishkofficial27@gmail.com']);
+    for (const m of sent.slice(1)) expect(m.html).not.toContain('evil.example');
   });
 
   test('anything typed in is escaped', () => {
@@ -106,13 +125,16 @@ test.describe('the email function', () => {
   });
 
   test('a browser cannot send an email that says paid', async () => {
-    const res = await call({ ...booking, 'Razorpay payment': 'pay_FAKE', 'Amount paid': '₹1', Status: 'PAID, ₹1 verified with Razorpay' });
+    const res = await call({ ...withRecord, 'Razorpay payment': 'pay_FAKE', 'Amount paid': '₹1', Paid: 'yes',
+      Status: 'PAID ₹7,150 via Razorpay', Payment: 'PAID ₹7,150 via Razorpay' });
     expect(res.status).toBe(200);
     for (const m of sent) {
       expect(m.subject).not.toMatch(/payment received/i);
       expect(m.html).not.toContain('pay_FAKE');
+      expect(m.html).not.toContain('PAID');
       expect(m.html).not.toMatch(/verified with Razorpay \(/);
     }
+    expect(sent[0].html).toContain('After the call. Nothing paid.');
   });
 
   test('the team email failing is reported, so the site can use the backup', async () => {
@@ -124,7 +146,7 @@ test.describe('the email function', () => {
 
   test('the customer email failing does not fail the booking', async () => {
     refuse = (m) => m.to.includes('riya@example.com');
-    const res = await call(booking);
+    const res = await call(withRecord);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, customer: 'failed' });
   });

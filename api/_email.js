@@ -179,7 +179,8 @@ ${footer([
 export function customerEmail(fields, subject) {
   const kind = kindOf(fields, subject);
   const isBooking = kind === 'Booking';
-  const first = String(fields.Name ?? '').trim().split(/\s+/)[0] || 'there';
+  const first = String(fields.Name ?? '').trim().split(/\s+/)[0];
+  const thanks = first ? `Thanks, ${first}.` : 'Thanks.';
   const paid = kind === 'Payment received';
   const paysByUpi = /^Customer chose (UPI|to pay online)/.test(String(fields.Payment ?? ''));
   const noun = kind === 'Message' ? 'message' : paid ? 'payment' : kind.toLowerCase();
@@ -199,7 +200,7 @@ export function customerEmail(fields, subject) {
 
   const html = shell(paid ? `Payment received: ${fields['Amount paid']}.` : paysByUpi ? 'We have your booking. We will call you to confirm.' : "We'll call you to confirm. Nothing has been charged.", `
 ${masthead((isBooking || paid) && ref ? ref : kind)}
-<tr><td align="center" style="padding:30px 34px 4px;font-family:${SANS};font-size:28px;font-weight:bold;letter-spacing:-0.8px;line-height:1.16;color:${CREAM};">Thanks, ${esc(first)}.<br>We have your ${esc(noun)}.</td></tr>
+<tr><td align="center" style="padding:30px 34px 4px;font-family:${SANS};font-size:28px;font-weight:bold;letter-spacing:-0.8px;line-height:1.16;color:${CREAM};">${esc(thanks)}<br>We have your ${esc(noun)}.</td></tr>
 <tr><td align="center" style="padding:14px 38px 2px;font-family:${SANS};font-size:15px;line-height:1.68;color:${SOFT};">${paid ? 'Your booking is confirmed.' : `We'll call you on <span style="color:${CREAM};">${esc(fields.Phone ?? 'the number you gave us')}</span> to confirm.`}</td></tr>
 ${slip(rows)}
 <tr><td align="center" style="padding:20px 38px 8px;font-family:${SANS};font-size:14px;line-height:1.68;color:${SOFT};">${payLine} If your plans change, just reply to this email.</td></tr>
@@ -212,7 +213,7 @@ ${button(`${SITE_ORIGIN}/`, 'Visit the site', false)}
 ${footer([`YourSpace · Jabalpur, Madhya Pradesh · ${PHONE_PRETTY}`, 'You are getting this because this address was entered on our booking form.'])}`);
 
   const text = [
-    `Thanks, ${first}. We have your ${noun}.`, '',
+    `${thanks} We have your ${noun}.`, '',
     paid ? 'Your booking is confirmed.' : `We'll call you on ${fields.Phone ?? 'the number you gave us'} to confirm.`, '',
     ...rows.map(([k, v]) => `${k}: ${v}`), '',
     payText,

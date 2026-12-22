@@ -115,6 +115,30 @@ export const ADDON_PRICES = {
   'photo-15': null,
 };
 
+/**
+ * The names the booking flow saves for a decoration and each add-on (the
+ * dashboard shows these). A payment is priced from the booking as it was
+ * saved, so the server reads the choice back from these names, never from
+ * what the paying browser says. Mirrors decorations.ts and addonGroups in
+ * src/data/booking.ts; tests/payments.spec.ts fails if they ever disagree.
+ */
+export const DECOR_NAMES = { aesthetic: 'Aesthetic', elite: 'Elite', royal: 'Royal' };
+
+export const ADDON_NAMES = {
+  'bouquet-s': 'Small red rose bouquet',
+  'bouquet-m': 'Pink rose bouquet',
+  'bouquet-l': 'Big red rose bouquet',
+  'cake-heart': 'Heart-shaped cake',
+  'cake-butterscotch': 'Butterscotch',
+  'cake-chocolate': 'Chocolate waffle',
+  'cake-white': 'White cake',
+  'cake-pineapple': 'Pineapple',
+  'photo-15': '15-minute edited video',
+};
+
+/** The id for a saved name, or null when it is not one we know. */
+export const idByName = (names, name) => Object.keys(names).find((id) => names[id] === name) ?? null;
+
 /** The add-on groups, so a booking can hold at most one of each. */
 const ADDON_GROUP = (id) => id.split('-')[0];
 

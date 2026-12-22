@@ -195,4 +195,27 @@ test.describe('the dashboard API', () => {
     expect(ok.status).toBe(200);
     expect(await busy('2030-01-11')).toEqual([[1245, 1440]]);
   });
+
+  test('an unpaid online checkout frees its time after 30 minutes, unless paid or confirmed; pay-later requests hold', async () => {
+    const later = Date.now() + store.UNPAID_HOLD_MS + 1000;
+    const busyLater = async (date: string) => store.busyOn(await store.listBookings(), date, '', later);
+    for (const ref of ['YS-HOLD22', 'YS-HOLD33']) {
+      await post(send, { Name: 'Riya', Phone: '9876543210', _booking: JSON.stringify({ ...rec, ref, pay: 'online', date: `2030-02-0${ref.at(-1)}` }) });
+    }
+    // pay later: the team calls first, so the request keeps its time
+    await post(send, { Name: 'Riya', Phone: '9876543210', _booking: JSON.stringify({ ...rec, ref: 'YS-HOLD55', pay: 'later', date: '2030-02-05' }) });
+    expect(await busyLater('2030-02-05'), 'pay-later request still held').toEqual([[720, 915]]);
+    expect(await busy('2030-02-02'), 'held straight away').toEqual([[720, 915]]);
+    expect(await busyLater('2030-02-02')).toEqual([]);
+    expect(await busyLater('2030-02-03')).toEqual([]);
+    // paid: holds for good
+    await store.markPaid('YS-HOLD22', 'pay_1', 2500);
+    expect(await busyLater('2030-02-02')).toEqual([[720, 915]]);
+    // confirmed by the team: holds for good
+    expect((await post(admin, { action: 'update', ref: 'YS-HOLD33', patch: { status: 'confirmed' } }, { cookie })).status).toBe(200);
+    expect(await busyLater('2030-02-03')).toEqual([[720, 915]]);
+    // a phone booking from the dashboard holds for good
+    await post(admin, { action: 'create', booking: { name: 'Aman', phone: '9123456789', date: '2030-02-04', slot: 's1', setup: 'date' } }, { cookie });
+    expect(await busyLater('2030-02-04')).toEqual([[720, 825]]);
+  });
 });
